@@ -53,7 +53,7 @@ ul.tight li{margin:3px 0}
 <nav><h2>Contents</h2><ol>
 <li><a href="#summary">Summary</a></li>
 <li><a href="#method">How the method works</a></li>
-<li><a href="#who">Who does the work</a></li>
+<li><a href="#who">Model selection</a></li>
 <li><a href="#impact">Prioritizing by impact</a></li>
 <li><a href="#scope">Scope</a></li>
 <li><a href="#guarantees">Guarantees</a></li>
@@ -68,7 +68,6 @@ ul.tight li{margin:3px 0}
 <li><a href="#schedule">Passes and their reports</a></li>
 <li><a href="#limits">Limits</a></li>
 <li><a href="#decisions">Decisions</a></li>
-<li><a href="#appendix">Appendix</a></li>
 </ol></nav>
 <main>
 <h1>Validating Mutation Tracking (CEP-45)</h1>
@@ -135,7 +134,7 @@ safety [durable_sound]     (forall p, persisted p o) -&gt; reconciled o
 <h3>Liveness</h3>
 <p>Several properties are about progress: a healed partition converges, retries stop, a repair or a read finishes. Bounded checking handles safety directly. We check progress as a "stall" property: from a state where all nodes are up and messages are delivered, some action must make progress within a bounded number of steps.</p>
 </section>
-<section id="who"><h2>Who does the work</h2>
+<section id="who"><h2>Model Selection</h2>
 <p>The harness itself does everything mechanical: planning, installing the seeded maps, selection, the Lean&nbsp;+&nbsp;Veil checks, running reproducers, applying the review majority, assembling results, rendering the reports, and the completion gates. The judgment tasks are done by AI agents. The routine tasks run on <code>zai/glm-53</code>. That model is less capable, so each task comes with an explicit, step-by-step instruction file: exact inputs and outputs, numbered steps, forbidden actions, the commands to run, a table from error to fix, a stop rule, and a final checklist. The report prose is written by <code>anthropic/claude-opus-5-5</code>.</p>
 <table><tr><th style="width:16%">Task</th><th style="width:16%">Model</th><th>What the agent produces</th><th style="width:30%">What checks it</th></tr>
 <tr><td>Impact triage</td><td><code>zai/glm-53</code></td><td>An impact class, reachability and user effect for each candidate of one subsystem.</td><td><code>bin/smoke triage-validate</code>: every candidate classed once, the classes consistent with reachability.</td></tr>
@@ -181,7 +180,7 @@ safety [durable_sound]     (forall p, persisted p o) -&gt; reconciled o
 <tr><td class="id">G9</td><td>Repair on a tracked keyspace reports success only if every participating replica holds every mutation that any participant witnessed when the repair started.</td></tr>
 <tr><td class="id">G10</td><td>Retry, pull, push and listener state stays bounded and is released when its target stops being a participant. Background loops never stall a shard.</td></tr>
 </table></section>
-<section id="areas"><h2>Areas, state machines, and properties</h2><p>Each area lists its subsystems, the state machines in them, the properties those machines must preserve and how each property is checked, and the leading candidate defects. The candidates are hypotheses from code reading only, kept here so you can tell us early which ones are intended.</p>
+<section id="areas"><h2>Areas, state machines, and properties</h2><p>Each area lists its subsystems, the state machines in them, the properties those machines must preserve and how each property is checked, and the leading candidate defects. The candidates are hypotheses from code reading only, kept here so you can decide which ones are intended.</p>
 <section id="area-a"><h3 class="areahead"><span class="badge bA">A</span>Steady-state read and write paths</h3>
 <p>All nodes are up. This area covers how a write gets its id and reaches replicas, how replicas record what they have witnessed, how offsets move to reconciled, and how a read reconciles replicas before it returns. It also covers SERIAL reads and CAS on tracked keyspaces. Faults considered: message loss, delay past timeouts, reordering, duplicate delivery, and coordinator failure.</p>
 <details><summary>Subsystems in this area</summary><table><tr><th>Subsystem</th><th>What it covers</th><th>Main classes</th></tr>
@@ -426,26 +425,4 @@ safety [durable_sound]     (forall p, persisted p o) -&gt; reconciled o
 <tr><td><b>Pass order</b></td><td>Decided: A, B, C, D, E, then F and G. Each pass ends with its own report.</td></tr>
 <tr><td><b>Direct dtests</b></td><td>Open: candidates the triage marks as showable by a single dtest could skip modeling. The shortcut is not built yet.</td></tr>
 </table></section>
-<section id="appendix"><h2>Appendix: how the harness was adapted for this work</h2>
-<p>The harness was built for a generic bug hunt. For this validation it was changed so the run follows the feature, not the package layout:</p>
-<ul class="tight">
-<li><b>Schedule by area.</b> The run's configuration defines its own passes, each with its own subsystems, focus, extra guarantees, budgets, and an optional model minimum (off for this run). An invalid schedule stops the run instead of falling back to a default.</li>
-<li><b>Curated plan.</b> The 20 subsystems are defined by hand from the commit review, not one per Java package. A file pattern that matches nothing stops the plan.</li>
-<li><b>Seeded candidate pool.</b> The state machines and candidates from the commit review are loaded as the map stage's output, and the map stage prompts only for gaps. A separate command validates the seed files.</li>
-<li><b>Citation checking.</b> Every file and line cited in a map is checked against the pinned commit; citations that do not exist are rejected.</li>
-<li><b>A complete report per pass.</b> Reproduce, verify and report are separate stages, each made of tasks with fixed artifact formats. The results are assembled from those artifacts, not written by hand.</li>
-<li><b>Model routing.</b> Every task records the model that fills it, and each pass keeps a manifest of its tasks.</li>
-<li><b>Impact triage and impact-ranked selection</b>, and folding of skipped properties into sibling models.</li>
-<li><b>In-jvm dtests as the default reproducer tier</b>, with the simulator available, and a deterministic reproducer runner.</li>
-<li><b>Fixes to the harness itself.</b>
-<ul>
-<li>Veil's result is now the primary result for safety properties; before, the z3 supplement overwrote it.</li>
-<li>Grind models are now checked at all.</li>
-<li>Authoring tasks get the full candidate record and the full instructions; before, only the first 400 characters.</li>
-<li>Per-pass target budgets reach the selection stage.</li>
-<li>The Cassandra test adapter can be imported.</li>
-</ul></li>
-</ul>
-<p class="small">Toolchain: Lean 4.35.0 and Veil (verse-lab/veil) for the primary check; z3 and hypothesis as supplements. The harness self-test passes 20 of 20. Configuration: <code>harness/runs/mutation-tracking.json</code> on branch <code>mt-validation</code> of the harness (commit <code>f556dcc</code>). Two worktrees pinned at the commit above hold the reproducers.</p>
-</section>
 </main></div></body></html>
